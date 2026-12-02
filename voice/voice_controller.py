@@ -91,6 +91,14 @@ class VoiceController:
             return
 
         recognizer = sr.Recognizer()
+        # Tối ưu độ nhạy micro và giảm độ trễ phản hồi
+        recognizer.energy_threshold = 250
+        recognizer.dynamic_energy_threshold = True
+        recognizer.dynamic_energy_adjustment_damping = 0.15
+        recognizer.dynamic_energy_ratio = 1.5
+        recognizer.pause_threshold = 0.6       # Nhận diện dứt câu nhanh hơn (mặc định 0.8s)
+        recognizer.phrase_threshold = 0.25     # Nhạy hơn với từ ngắn
+        recognizer.non_speaking_duration = 0.4 # Đệm âm thanh
 
         try:
             mic = sr.Microphone(device_index=self._mic_index)
@@ -102,9 +110,14 @@ class VoiceController:
             return
 
         with mic as source:
-            logger.info(f"[VOICE] 🎤 Đang khử ồn môi trường (2 giây)...")
-            recognizer.adjust_for_ambient_noise(source, duration=2)
-            logger.info("[VOICE] 🎤 Sẵn sàng nhận lệnh giọng nói!")
+            logger.info(f"[VOICE] 🎤 Đang khử ồn môi trường (1 giây)...")
+            recognizer.adjust_for_ambient_noise(source, duration=1.0)
+            # Giới hạn ngưỡng âm lượng để tránh micro bị "điếc" khi môi trường có tiếng quạt/loa
+            if recognizer.energy_threshold > 500:
+                recognizer.energy_threshold = 350
+            elif recognizer.energy_threshold < 150:
+                recognizer.energy_threshold = 200
+            logger.info(f"[VOICE] 🎤 Sẵn sàng! Độ nhạy micro (energy_threshold={recognizer.energy_threshold:.0f})")
             self._bus.emit("VOICE_STATUS", {"status": "ready"})
 
             while not self._stop_event.is_set():

@@ -39,15 +39,44 @@ class VietnameseTTS:
 
     def speak(self, text: str) -> bool:
         """
-        Tạo MP3 từ text tiếng Việt bằng gTTS, gửi lên Yanshee qua SSH,
-        và phát bằng mpg123.
-
-        Trả về True nếu thành công, False nếu thất bại.
-        Hàm này blocking — nên gọi từ thread riêng (asyncio.to_thread).
+        Phát âm thanh text tiếng Việt theo cấu hình AUDIO_OUTPUT_MODE:
+        - "PC": Chỉ phát qua loa máy tính (speak_local).
+        - "ROBOT": Chỉ phát qua loa Yanshee robot (SSH + mpg123).
+        - "BOTH": Phát đồng thời cả loa máy tính và loa robot.
         """
         if not text or not text.strip():
             return False
 
+        from config import AUDIO_OUTPUT_MODE
+        mode = AUDIO_OUTPUT_MODE.upper()
+        play_robot = mode in ("ROBOT", "BOTH")
+        play_pc = mode in ("PC", "BOTH")
+
+        if play_pc and not play_robot:
+            return self.speak_local(text)
+
+        # Nếu phát cả hai (BOTH), phát loa PC song song trên background thread
+        if play_robot and play_pc:
+            pc_thread = threading.Thread(
+                target=self.speak_local,
+                args=(text,),
+                name="TTS_PC_Parallel",
+                daemon=True,
+            )
+            pc_thread.start()
+
+        # Phát trên loa robot
+        robot_ok = self._speak_robot_ssh(text)
+
+        if not robot_ok and not play_pc:
+            # Fallback sang PC nếu robot lỗi mà chưa phát PC
+            logger.warning("[TTS-VN] Loa robot lỗi -> Tự động fallback phát qua loa PC")
+            return self.speak_local(text)
+
+        return robot_ok or play_pc
+
+    def _speak_robot_ssh(self, text: str) -> bool:
+        """Phát file MP3 trên robot qua SSH + mpg123."""
         tmp_path = None
         try:
             # 1. Tạo MP3 bằng gTTS
@@ -96,10 +125,9 @@ class VietnameseTTS:
                          f"Chạy: pip install gTTS paramiko")
             return False
         except Exception as e:
-            logger.warning(f"[TTS-VN] Không thể phát qua loa Robot ({e}) -> Chuyển sang loa máy tính")
-            return self.speak_local(text)
+            logger.warning(f"[TTS-VN] Không thể kết nối SSH phát qua loa Robot: {e}")
+            return False
         finally:
-            # Dọn file tạm
             if tmp_path and os.path.exists(tmp_path):
                 try:
                     os.unlink(tmp_path)

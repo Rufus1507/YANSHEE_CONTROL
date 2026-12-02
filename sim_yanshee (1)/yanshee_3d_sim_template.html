@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yanshee 3D Motion Simulator</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0a0e1a;
+      color: #e0e6ff;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+    }
+
+    /* ── Canvas area ── */
+    #canvas-container {
+      width: 70%;
+      height: 100vh;
+      position: relative;
+      flex-shrink: 0;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+    #canvas-info {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      font-size: 11px;
+      color: rgba(160,180,255,0.5);
+      pointer-events: none;
+    }
+
+    /* ── Right panel ── */
+    #panel {
+      width: 30%;
+      height: 100vh;
+      background: linear-gradient(180deg, #0d1226 0%, #0a0e1a 100%);
+      border-left: 1px solid rgba(100,120,255,0.15);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #panel-header {
+      padding: 18px 16px 12px;
+      background: linear-gradient(135deg, #111827 0%, #1a2340 100%);
+      border-bottom: 1px solid rgba(100,120,255,0.15);
+      flex-shrink: 0;
+    }
+    #panel-header h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #7c9eff;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    #panel-header .subtitle {
+      font-size: 11px;
+      color: rgba(160,180,255,0.45);
+    }
+
+    /* ── Now playing ── */
+    #now-playing {
+      padding: 12px 16px;
+      background: rgba(100,120,255,0.06);
+      border-bottom: 1px solid rgba(100,120,255,0.1);
+      flex-shrink: 0;
+      min-height: 76px;
+    }
+    #now-playing .label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: rgba(160,180,255,0.4);
+      margin-bottom: 5px;
+    }
+    #action-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: #a0c0ff;
+      margin-bottom: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #time-display {
+      font-size: 11px;
+      color: rgba(160,180,255,0.5);
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    #progress-bar-wrap {
+      height: 4px;
+      background: rgba(100,120,255,0.15);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    #progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4a7fff, #7c9eff);
+      border-radius: 2px;
+      transition: width 0.1s linear;
+    }
+
+    /* ── Buttons ── */
+    #controls {
+      padding: 10px 16px;
+      display: flex;
+      gap: 8px;
+      flex-shrink: 0;
+      border-bottom: 1px solid rgba(100,120,255,0.1);
+    }
+    .btn {
+      flex: 1;
+      padding: 8px 6px;
+      border: 1px solid rgba(100,120,255,0.25);
+      background: rgba(100,120,255,0.08);
+      color: #a0c0ff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.3px;
+      transition: all 0.18s ease;
+      text-align: center;
+    }
+    .btn:hover {
+      background: rgba(100,120,255,0.2);
+      border-color: rgba(100,120,255,0.5);
+      color: #d0e0ff;
+    }
+    .btn.active {
+      background: rgba(74,127,255,0.3);
+      border-color: #4a7fff;
+      color: #fff;
+      box-shadow: 0 0 10px rgba(74,127,255,0.25);
+    }
+    .btn.running {
+      background: rgba(74,127,255,0.2);
+      border-color: rgba(74,127,255,0.6);
+      animation: pulse-btn 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse-btn {
+      0%, 100% { box-shadow: 0 0 6px rgba(74,127,255,0.2); }
+      50% { box-shadow: 0 0 14px rgba(74,127,255,0.5); }
+    }
+
+    /* ── Action list ── */
+    #action-list-wrap {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px;
+    }
+    #action-list-wrap::-webkit-scrollbar { width: 4px; }
+    #action-list-wrap::-webkit-scrollbar-track { background: transparent; }
+    #action-list-wrap::-webkit-scrollbar-thumb { background: rgba(100,120,255,0.2); border-radius: 2px; }
+
+    .group-label {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: rgba(160,180,255,0.3);
+      padding: 10px 6px 4px;
+    }
+
+    .action-item {
+      padding: 9px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s ease;
+      margin-bottom: 2px;
+      border: 1px solid transparent;
+    }
+    .action-item:hover {
+      background: rgba(100,120,255,0.1);
+      border-color: rgba(100,120,255,0.15);
+    }
+    .action-item.active {
+      background: rgba(74,127,255,0.18);
+      border-color: rgba(74,127,255,0.35);
+    }
+    .action-item.active .action-dot {
+      background: #4a7fff;
+      box-shadow: 0 0 6px rgba(74,127,255,0.7);
+    }
+    .action-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: rgba(160,180,255,0.2);
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .action-label {
+      flex: 1;
+      font-size: 12px;
+      color: rgba(180,200,255,0.8);
+    }
+    .action-item.active .action-label {
+      color: #d0e0ff;
+      font-weight: 600;
+    }
+    .action-frames {
+      font-size: 10px;
+      color: rgba(130,150,255,0.35);
+      font-variant-numeric: tabular-nums;
+    }
+    .action-item.no-data {
+      opacity: 0.3;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+
+<div id="canvas-container">
+  <div id="canvas-info">Drag: rotate | Scroll: zoom</div>
+</div>
+
+<div id="panel">
+  <div id="panel-header">
+    <h1>⚡ Yanshee 3D Simulator</h1>
+    <div class="subtitle">39 động tác • dữ liệu servo thực</div>
+  </div>
+
+  <div id="now-playing">
+    <div class="label">Đang phát</div>
+    <div id="action-name">— Chưa chọn —</div>
+    <div id="time-display">0.0s / 0.0s</div>
+    <div id="progress-bar-wrap">
+      <div id="progress-bar"></div>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button class="btn" id="btn-play-all" title="Phát tất cả lần lượt">▶ Play All</button>
+    <button class="btn" id="btn-loop" title="Bật/tắt lặp">↻ Loop</button>
+    <button class="btn" id="btn-reset" title="Về tư thế đứng thẳng">⏮ Reset</button>
+  </div>
+
+  <div id="action-list-wrap">
+    <div id="action-list"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* ═══════════════════════════════════════════════════════
+   SERVO DATA — embedded from servo_recording.json
+   ═══════════════════════════════════════════════════════ */
+// SERVO_DATA_PLACEHOLDER
+
+/* ═══════════════════════════════════════════════════════
+   SERVO NEUTRALS & HELPERS
+   ═══════════════════════════════════════════════════════ */
+// Lỗi 1 FIX: Neutral lấy từ frame đầu của action "Reset" (tư thế idle thực tế)
+const SERVO_NEUTRAL = {
+  LeftShoulderRoll:  90,  LeftShoulderFlex:  40,  LeftElbowFlex:  15,
+  RightShoulderRoll: 90,  RightShoulderFlex: 140, RightElbowFlex: 165,
+  LeftHipLR:   90,  LeftHipFB:   120,  LeftKneeFlex:  104,
+  LeftAnkleFB:  70,  LeftAnkleUD:  90,
+  RightHipLR:  90,  RightHipFB:    60,  RightKneeFlex:  76,
+  RightAnkleFB: 110, RightAnkleUD:  90,
+  NeckLR: 90
+};
+
+function servoToRad(value, neutral) {
+  return (value - neutral) * Math.PI / 180;
+}
+
+/* ═══════════════════════════════════════════════════════
+   THREE.JS SETUP
+   ═══════════════════════════════════════════════════════ */
+const container = document.getElementById('canvas-container');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x0a0e1a);
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0e1a, 0.08);
+
+const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.01, 100);
+camera.position.set(0, 1.5, 3.5);
+
+/* ── Lighting ── */
+scene.add(new THREE.AmbientLight(0x404070, 0.6));
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(3, 5, 3);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(1024, 1024);
+scene.add(dirLight);
+
+const hemi = new THREE.HemisphereLight(0x334488, 0x221122, 0.5);
+scene.add(hemi);
+
+/* ── Grid & Floor ── */
+const grid = new THREE.GridHelper(6, 20, 0x1a2040, 0x111828);
+grid.position.y = 0;
+scene.add(grid);
+
+const floorGeo = new THREE.PlaneGeometry(6, 6);
+const floorMat = new THREE.MeshLambertMaterial({ color: 0x080c18, transparent: true, opacity: 0.8 });
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+/* ═══════════════════════════════════════════════════════
+   ROBOT MODEL — Three.js primitives
+   ═══════════════════════════════════════════════════════ */
+const MAT_BODY   = new THREE.MeshPhongMaterial({ color: 0x3a6fff, shininess: 80, specular: 0x224488 });
+const MAT_LIMB   = new THREE.MeshPhongMaterial({ color: 0x2a5ddd, shininess: 60 });
+const MAT_JOINT  = new THREE.MeshPhongMaterial({ color: 0x7ca0ff, shininess: 120, specular: 0x446699 });
+const MAT_HEAD   = new THREE.MeshPhongMaterial({ color: 0x4a80ff, shininess: 100, specular: 0x336699 });
+const MAT_FOOT   = new THREE.MeshPhongMaterial({ color: 0x1e3d99, shininess: 40 });
+
+function makeSphere(r, mat) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), mat || MAT_JOINT);
+  m.castShadow = true;
+  return m;
+}
+function makeBox(w, h, d, mat) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || MAT_BODY);
+  m.castShadow = true;
+  return m;
+}
+function makeCylinder(rt, rb, h, mat) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), mat || MAT_LIMB);
+  m.castShadow = true;
+  return m;
+}
+
+// Lỗi 4 FIX: Tính lại chiều cao robotRoot
+// leg = thigh(0.24) + shin(0.23) + foot(0.04) = 0.51, hips_half = 0.04 → root y = 0.55
+const robotRoot = new THREE.Object3D();
+robotRoot.position.set(0, 0.52, 0);
+scene.add(robotRoot);
+
+// Lỗi 5 FIX: Tỉ lệ giống Yanshee hơn — thân ngắn, vai hẹp, đầu to
+// ── Hips ──
+const hips = makeBox(0.20, 0.08, 0.14, MAT_BODY);
+robotRoot.add(hips);
+
+// ── Waist → Torso ──
+const waist = new THREE.Object3D();
+waist.position.set(0, 0.06, 0);
+hips.add(waist);
+
+const torso = makeBox(0.26, 0.28, 0.15, MAT_BODY);
+torso.position.set(0, 0.14, 0);
+waist.add(torso);
+
+// ── Head ──
+const neckBase = new THREE.Object3D();
+neckBase.position.set(0, 0.14, 0);
+torso.add(neckBase);
+
+const neckJoint = new THREE.Object3D();
+neckBase.add(neckJoint);
+
+const neck = makeCylinder(0.028, 0.032, 0.07, MAT_BODY);
+neck.position.set(0, 0.035, 0);
+neckJoint.add(neck);
+
+// Lỗi 5: đầu to hơn (đặc trưng robot mini)
+const head = makeSphere(0.115, MAT_HEAD);
+head.position.set(0, 0.125, 0);
+neckJoint.add(head);
+
+// Eye accents
+const eyeGeo = new THREE.SphereGeometry(0.02, 6, 6);
+const eyeMat = new THREE.MeshPhongMaterial({ color: 0x00d4ff, emissive: 0x0099dd, shininess: 200 });
+const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+eyeL.position.set(0.045, 0.13, 0.10);
+neckJoint.add(eyeL);
+const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+eyeR.position.set(-0.045, 0.13, 0.10);
+neckJoint.add(eyeR);
+
+// Lỗi 3 FIX + Lỗi 5 FIX: shoulder pivot tại đỉnh torso y=+0.13, tỉ lệ Yanshee
+// ── Left Arm ──
+const leftShoulderJoint = new THREE.Object3D();
+leftShoulderJoint.position.set(0.14, 0.13, 0);  // gần đỉnh torso
+torso.add(leftShoulderJoint);
+
+// Shoulder ball joint
+const leftShoulderBall = makeSphere(0.046, MAT_JOINT);
+leftShoulderBall.position.set(0, 0, 0);
+leftShoulderJoint.add(leftShoulderBall);
+
+const leftUpperArm = makeCylinder(0.033, 0.038, 0.19, MAT_LIMB);
+leftUpperArm.position.set(0, -0.095, 0);
+leftShoulderJoint.add(leftUpperArm);
+
+const leftElbowJoint = new THREE.Object3D();
+leftElbowJoint.position.set(0, -0.19, 0);
+leftShoulderJoint.add(leftElbowJoint);
+
+// Elbow ball joint
+const leftElbowBall = makeSphere(0.032, MAT_JOINT);
+leftElbowBall.position.set(0, 0, 0);
+leftElbowJoint.add(leftElbowBall);
+
+const leftForearm = makeCylinder(0.028, 0.033, 0.17, MAT_LIMB);
+leftForearm.position.set(0, -0.085, 0);
+leftElbowJoint.add(leftForearm);
+
+const leftHand = makeSphere(0.033, MAT_JOINT);
+leftHand.position.set(0, -0.17, 0);
+leftElbowJoint.add(leftHand);
+
+// ── Right Arm ──
+const rightShoulderJoint = new THREE.Object3D();
+rightShoulderJoint.position.set(-0.14, 0.13, 0);  // gần đỉnh torso
+torso.add(rightShoulderJoint);
+
+const rightShoulderBall = makeSphere(0.046, MAT_JOINT);
+rightShoulderBall.position.set(0, 0, 0);
+rightShoulderJoint.add(rightShoulderBall);
+
+const rightUpperArm = makeCylinder(0.033, 0.038, 0.19, MAT_LIMB);
+rightUpperArm.position.set(0, -0.095, 0);
+rightShoulderJoint.add(rightUpperArm);
+
+const rightElbowJoint = new THREE.Object3D();
+rightElbowJoint.position.set(0, -0.19, 0);
+rightShoulderJoint.add(rightElbowJoint);
+
+const rightElbowBall = makeSphere(0.032, MAT_JOINT);
+rightElbowBall.position.set(0, 0, 0);
+rightElbowJoint.add(rightElbowBall);
+
+const rightForearm = makeCylinder(0.028, 0.033, 0.17, MAT_LIMB);
+rightForearm.position.set(0, -0.085, 0);
+rightElbowJoint.add(rightForearm);
+
+const rightHand = makeSphere(0.033, MAT_JOINT);
+rightHand.position.set(0, -0.17, 0);
+rightElbowJoint.add(rightHand);
+
+// Lỗi 4 FIX + Lỗi 5 FIX: hip pivot ở bottom hips, tỉ lệ Yanshee
+// ── Left Leg ──
+const leftHipJoint = new THREE.Object3D();
+leftHipJoint.position.set(0.065, -0.04, 0);  // bottom edge của hips
+hips.add(leftHipJoint);
+
+// Hip ball joint
+const leftHipBall = makeSphere(0.044, MAT_JOINT);
+leftHipBall.position.set(0, 0, 0);
+leftHipJoint.add(leftHipBall);
+
+const leftThigh = makeCylinder(0.048, 0.053, 0.24, MAT_LIMB);
+leftThigh.position.set(0, -0.12, 0);
+leftHipJoint.add(leftThigh);
+
+const leftKneeJoint = new THREE.Object3D();
+leftKneeJoint.position.set(0, -0.24, 0);
+leftHipJoint.add(leftKneeJoint);
+
+// Knee ball joint
+const leftKneeBall = makeSphere(0.038, MAT_JOINT);
+leftKneeBall.position.set(0, 0, 0);
+leftKneeJoint.add(leftKneeBall);
+
+const leftShin = makeCylinder(0.038, 0.048, 0.23, MAT_LIMB);
+leftShin.position.set(0, -0.115, 0);
+leftKneeJoint.add(leftShin);
+
+const leftAnkleJoint = new THREE.Object3D();
+leftAnkleJoint.position.set(0, -0.23, 0);
+leftKneeJoint.add(leftAnkleJoint);
+
+const leftFoot = makeBox(0.10, 0.04, 0.15, MAT_FOOT);
+leftFoot.position.set(0.01, -0.02, 0.02);
+leftAnkleJoint.add(leftFoot);
+
+// ── Right Leg ──
+const rightHipJoint = new THREE.Object3D();
+rightHipJoint.position.set(-0.065, -0.04, 0);
+hips.add(rightHipJoint);
+
+const rightHipBall = makeSphere(0.044, MAT_JOINT);
+rightHipBall.position.set(0, 0, 0);
+rightHipJoint.add(rightHipBall);
+
+const rightThigh = makeCylinder(0.048, 0.053, 0.24, MAT_LIMB);
+rightThigh.position.set(0, -0.12, 0);
+rightHipJoint.add(rightThigh);
+
+const rightKneeJoint = new THREE.Object3D();
+rightKneeJoint.position.set(0, -0.24, 0);
+rightHipJoint.add(rightKneeJoint);
+
+const rightKneeBall = makeSphere(0.038, MAT_JOINT);
+rightKneeBall.position.set(0, 0, 0);
+rightKneeJoint.add(rightKneeBall);
+
+const rightShin = makeCylinder(0.038, 0.048, 0.23, MAT_LIMB);
+rightShin.position.set(0, -0.115, 0);
+rightKneeJoint.add(rightShin);
+
+const rightAnkleJoint = new THREE.Object3D();
+rightAnkleJoint.position.set(0, -0.23, 0);
+rightKneeJoint.add(rightAnkleJoint);
+
+const rightFoot = makeBox(0.10, 0.04, 0.15, MAT_FOOT);
+rightFoot.position.set(-0.01, -0.02, 0.02);
+rightAnkleJoint.add(rightFoot);
+
+/* ═══════════════════════════════════════════════════════
+   APPLY FRAME
+   ═══════════════════════════════════════════════════════ */
+function applyFrame(frame) {
+  const s = frame.servos;
+  const r = (key, sign = 1) =>
+    s[key] !== undefined ? sign * servoToRad(s[key], SERVO_NEUTRAL[key]) : 0;
+
+  // ── Left Arm ──────────────────────────────────────────────────────────────
+  leftShoulderJoint.rotation.z  =  r('LeftShoulderRoll');   // abduction → đối xứng
+  leftShoulderJoint.rotation.x  =  r('LeftShoulderFlex');   // flex → không negate
+  leftElbowJoint.rotation.x     =  r('LeftElbowFlex');
+
+  // ── Right Arm — chỉ negate Roll ───────────────────────────────────────────
+  rightShoulderJoint.rotation.z  = r('RightShoulderRoll', -1); // mirror abduction
+  rightShoulderJoint.rotation.x  = r('RightShoulderFlex');     // không negate
+  rightElbowJoint.rotation.x     = r('RightElbowFlex');        // không negate
+
+  // ── Left Leg ──────────────────────────────────────────────────────────────
+  leftHipJoint.rotation.z   =  r('LeftHipLR');     // lateral → đối xứng
+  leftHipJoint.rotation.x   =  r('LeftHipFB');     // sagittal → không negate (đã anti-phase tự nhiên)
+  leftKneeJoint.rotation.x  =  r('LeftKneeFlex');  // gập gối
+  leftAnkleJoint.rotation.x =  r('LeftAnkleFB');   // cổ chân
+  leftAnkleJoint.rotation.z =  r('LeftAnkleUD');   // inversion → đối xứng
+
+  // ── Right Leg ─────────────────────────────────────────────────────────────
+  rightHipJoint.rotation.z   = r('RightHipLR', -1);  // mirror lateral
+  rightHipJoint.rotation.x   = r('RightHipFB');       // không negate (đã anti-phase tự nhiên)
+  rightKneeJoint.rotation.x  = r('RightKneeFlex', -1); // ← PHẢI negate: servo gối phải mount ngược
+  rightAnkleJoint.rotation.x = r('RightAnkleFB', -1);  // ← PHẢI negate: servo cổ chân phải mount ngược
+  rightAnkleJoint.rotation.z = r('RightAnkleUD', -1);  // mirror inversion
+
+  // ── Neck ──────────────────────────────────────────────────────────────────
+  neckJoint.rotation.y = r('NeckLR');
+}
+
+function applyNeutral() {
+  const neutralServos = {};
+  for (const k of Object.keys(SERVO_NEUTRAL)) neutralServos[k] = SERVO_NEUTRAL[k];
+  applyFrame({ servos: neutralServos });
+}
+
+/* ═══════════════════════════════════════════════════════
+   ANIMATION PLAYER
+   ═══════════════════════════════════════════════════════ */
+class AnimationPlayer {
+  constructor() {
+    this.frames = [];
+    this.startTime = null;
+    this.playing = false;
+    this.loop = false;
+    this.onComplete = null;
+    this.currentActionName = '';
+    this.totalDuration = 0;
+    this._elapsedAtPause = 0;
+  }
+
+  setAction(frames, name) {
+    this.frames = frames;
+    this.currentActionName = name;
+    this.totalDuration = frames.length > 0 ? frames[frames.length - 1].t : 0;
+  }
+
+  play() {
+    if (!this.frames.length) return;
+    this.startTime = performance.now() / 1000;
+    this._elapsedAtPause = 0;
+    this.playing = true;
+  }
+
+  stop() {
+    this.playing = false;
+  }
+
+  get elapsed() {
+    if (!this.startTime) return 0;
+    return performance.now() / 1000 - this.startTime;
+  }
+
+  update() {
+    if (!this.playing || !this.frames.length) return;
+    const elapsed = this.elapsed;
+
+    if (elapsed >= this.totalDuration) {
+      if (this.loop) {
+        this.startTime = performance.now() / 1000;
+      } else {
+        this.playing = false;
+        applyFrame(this.frames[this.frames.length - 1]);
+        if (this.onComplete) this.onComplete();
+        return;
+      }
+    }
+
+    const t = this.loop ? elapsed % this.totalDuration : Math.min(elapsed, this.totalDuration);
+
+    // Binary search for surrounding frames
+    let lo = 0, hi = this.frames.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.frames[mid].t <= t) lo = mid; else hi = mid;
+    }
+    const frameA = this.frames[lo];
+    const frameB = this.frames[Math.min(hi, this.frames.length - 1)];
+
+    const span = frameB.t - frameA.t;
+    const alpha = span > 0.0001 ? (t - frameA.t) / span : 0;
+    const interpolatedServos = {};
+    for (const key of Object.keys(frameA.servos)) {
+      const va = frameA.servos[key];
+      const vb = (frameB.servos && frameB.servos[key] !== undefined) ? frameB.servos[key] : va;
+      interpolatedServos[key] = va + (vb - va) * alpha;
+    }
+    applyFrame({ servos: interpolatedServos });
+  }
+}
+
+const player = new AnimationPlayer();
+
+/* ── Fade transition to neutral pose ── */
+let fadeState = null;
+
+function startFadeToNeutral(onDone) {
+  // Snapshot all current joint rotations as start of fade
+  const from = {
+    lsz: leftShoulderJoint.rotation.z,   lsx: leftShoulderJoint.rotation.x,
+    lex: leftElbowJoint.rotation.x,
+    rsz: rightShoulderJoint.rotation.z,  rsx: rightShoulderJoint.rotation.x,
+    rex: rightElbowJoint.rotation.x,
+    lhz: leftHipJoint.rotation.z,        lhx: leftHipJoint.rotation.x,
+    lkx: leftKneeJoint.rotation.x,
+    lafx: leftAnkleJoint.rotation.x,     lafz: leftAnkleJoint.rotation.z,
+    rhz: rightHipJoint.rotation.z,       rhx: rightHipJoint.rotation.x,
+    rkx: rightKneeJoint.rotation.x,
+    rafx: rightAnkleJoint.rotation.x,    rafz: rightAnkleJoint.rotation.z,
+    ny: neckJoint.rotation.y
+  };
+  fadeState = { from, startTime: performance.now() / 1000, duration: 0.3, onDone };
+}
+
+function updateFade() {
+  if (!fadeState) return false;
+  const t = (performance.now() / 1000 - fadeState.startTime) / fadeState.duration;
+  const alpha = Math.min(t, 1);
+  const ease = alpha * (2 - alpha); // ease-out quad
+  const f = fadeState.from;
+
+  leftShoulderJoint.rotation.z   = f.lsz  * (1 - ease);
+  leftShoulderJoint.rotation.x   = f.lsx  * (1 - ease);
+  leftElbowJoint.rotation.x      = f.lex  * (1 - ease);
+  rightShoulderJoint.rotation.z  = f.rsz  * (1 - ease);
+  rightShoulderJoint.rotation.x  = f.rsx  * (1 - ease);
+  rightElbowJoint.rotation.x     = f.rex  * (1 - ease);
+  leftHipJoint.rotation.z        = f.lhz  * (1 - ease);
+  leftHipJoint.rotation.x        = f.lhx  * (1 - ease);
+  leftKneeJoint.rotation.x       = f.lkx  * (1 - ease);
+  leftAnkleJoint.rotation.x      = f.lafx * (1 - ease);
+  leftAnkleJoint.rotation.z      = f.lafz * (1 - ease);
+  rightHipJoint.rotation.z       = f.rhz  * (1 - ease);
+  rightHipJoint.rotation.x       = f.rhx  * (1 - ease);
+  rightKneeJoint.rotation.x      = f.rkx  * (1 - ease);
+  rightAnkleJoint.rotation.x     = f.rafx * (1 - ease);
+  rightAnkleJoint.rotation.z     = f.rafz * (1 - ease);
+  neckJoint.rotation.y           = f.ny   * (1 - ease);
+
+  if (alpha >= 1) {
+    // FIX: capture callback BEFORE nulling fadeState, otherwise it can't be read
+    const cb = fadeState.onDone;
+    fadeState = null;
+    if (cb) cb();
+    return false;
+  }
+  return true;
+}
+
+/* ═══════════════════════════════════════════════════════
+   CAMERA CONTROLS (manual orbit)
+   ═══════════════════════════════════════════════════════ */
+const camTarget = new THREE.Vector3(0, 0.9, 0);
+let camSpherical = { r: 3.5, theta: 0, phi: Math.PI * 0.38 };
+
+function updateCamera() {
+  const s = camSpherical;
+  camera.position.x = camTarget.x + s.r * Math.sin(s.phi) * Math.sin(s.theta);
+  camera.position.y = camTarget.y + s.r * Math.cos(s.phi);
+  camera.position.z = camTarget.z + s.r * Math.sin(s.phi) * Math.cos(s.theta);
+  camera.lookAt(camTarget);
+}
+updateCamera();
+
+let isDragging = false, lastMX = 0, lastMY = 0;
+const canvasEl = renderer.domElement;
+
+canvasEl.addEventListener('mousedown', (e) => {
+  if (e.button === 0) { isDragging = true; lastMX = e.clientX; lastMY = e.clientY; }
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastMX, dy = e.clientY - lastMY;
+  lastMX = e.clientX; lastMY = e.clientY;
+  camSpherical.theta -= dx * 0.008;
+  camSpherical.phi   = Math.max(0.1, Math.min(Math.PI - 0.1, camSpherical.phi + dy * 0.008));
+  updateCamera();
+});
+window.addEventListener('mouseup', () => { isDragging = false; });
+canvasEl.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  camSpherical.r = Math.max(0.8, Math.min(8, camSpherical.r + e.deltaY * 0.004));
+  updateCamera();
+}, { passive: false });
+
+// Touch support
+let lastTouchDist = 0;
+canvasEl.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) { isDragging = true; lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY; }
+  if (e.touches.length === 2) { lastTouchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); }
+});
+canvasEl.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1 && isDragging) {
+    const dx = e.touches[0].clientX - lastMX, dy = e.touches[0].clientY - lastMY;
+    lastMX = e.touches[0].clientX; lastMY = e.touches[0].clientY;
+    camSpherical.theta -= dx * 0.008;
+    camSpherical.phi = Math.max(0.1, Math.min(Math.PI - 0.1, camSpherical.phi + dy * 0.008));
+    updateCamera();
+  }
+  if (e.touches.length === 2) {
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    camSpherical.r = Math.max(0.8, Math.min(8, camSpherical.r - (d - lastTouchDist) * 0.008));
+    lastTouchDist = d;
+    updateCamera();
+  }
+}, { passive: false });
+canvasEl.addEventListener('touchend', () => { isDragging = false; });
+
+/* ═══════════════════════════════════════════════════════
+   UI — Action list population
+   ═══════════════════════════════════════════════════════ */
+const GROUPS = [
+  { label: '🚶 Di chuyển', actions: ['Forward','Backward','TurnLeft','TurnRight','OneStepForward','OneStepBackward','OneStepTurnLeft','OneStepTurnRight','OneStepMoveLeft','OneStepMoveRight','Move_fast','Stop','Reset'] },
+  { label: '🙋 Giao tiếp & Sinh hoạt', actions: ['RaiseRightHand','Hug','Victory','GetUp','PushUp','GetupFront','GetupRear','EnterEnergySavingSquat','ExitEnergySavingReset'] },
+  { label: '⚽ Bóng đá', actions: ['Football_LKick','Football_RKick','Football_LShoot','Football_RShoot','GoalKeeper1','GoalKeeper2','Football_LKeep','Football_RKeep','LeftTackle','RightTackle','Left slide tackle'] },
+  { label: '🥊 Chiến đấu', actions: ['LeftSidePunch','RightSidePunch','LeftHitForward','RightHitForward','Fight_LSideHit','Fight_RSideHit'] }
+];
+
+const listContainer = document.getElementById('action-list');
+const actionItems = {};
+
+for (const group of GROUPS) {
+  const glabel = document.createElement('div');
+  glabel.className = 'group-label';
+  glabel.textContent = group.label;
+  listContainer.appendChild(glabel);
+
+  for (const name of group.actions) {
+    const frames = SERVO_DATA.actions[name]?.frames || [];
+    const hasData = frames.length > 0;
+    const duration = frames.length ? frames[frames.length - 1].t : 0;
+
+    const item = document.createElement('div');
+    item.className = 'action-item' + (hasData ? '' : ' no-data');
+    item.innerHTML = `
+      <div class="action-dot"></div>
+      <div class="action-label">${name}</div>
+      <div class="action-frames">${hasData ? frames.length + 'fr' : 'N/A'}</div>
+    `;
+    if (hasData) {
+      item.addEventListener('click', () => playAction(name));
+    }
+    listContainer.appendChild(item);
+    actionItems[name] = item;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   STATE
+   ═══════════════════════════════════════════════════════ */
+let currentAction = null;
+let loopEnabled = false;
+let playAllRunning = false;
+let playAllQueue = [];
+
+function setActiveItem(name) {
+  for (const [n, el] of Object.entries(actionItems)) {
+    el.classList.toggle('active', n === name);
+  }
+}
+
+function updateProgress(elapsed, total) {
+  const pct = total > 0.001 ? Math.min(elapsed / total, 1) * 100 : 0;
+  document.getElementById('progress-bar').style.width = pct + '%';
+  document.getElementById('time-display').textContent =
+    elapsed.toFixed(1) + 's / ' + total.toFixed(1) + 's';
+}
+
+function playAction(name, onDone) {
+  const frames = SERVO_DATA.actions[name]?.frames || [];
+  if (!frames.length) return;
+
+  player.stop();
+  currentAction = name;
+  setActiveItem(name);
+  document.getElementById('action-name').textContent = name;
+
+  player.setAction(frames, name);
+  player.loop = loopEnabled;
+  player.onComplete = onDone || null;
+
+  startFadeToNeutral(() => {});
+  // Start player after a short fade
+  setTimeout(() => {
+    player.play();
+  }, 320);
+
+  // Scroll item into view
+  if (actionItems[name]) {
+    actionItems[name].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+/* ─ Play All ─ */
+document.getElementById('btn-play-all').addEventListener('click', () => {
+  if (playAllRunning) {
+    playAllRunning = false;
+    document.getElementById('btn-play-all').classList.remove('running');
+    document.getElementById('btn-play-all').textContent = '▶ Play All';
+    player.stop();
+    return;
+  }
+  playAllRunning = true;
+  document.getElementById('btn-play-all').classList.add('running');
+  document.getElementById('btn-play-all').textContent = '⏹ Stop All';
+
+  // Build queue of all actions with data
+  const allActions = GROUPS.flatMap(g => g.actions).filter(n => {
+    const f = SERVO_DATA.actions[n]?.frames || [];
+    return f.length > 0;
+  });
+
+  let idx = 0;
+  function playNext() {
+    if (!playAllRunning || idx >= allActions.length) {
+      playAllRunning = false;
+      document.getElementById('btn-play-all').classList.remove('running');
+      document.getElementById('btn-play-all').textContent = '▶ Play All';
+      return;
+    }
+    const name = allActions[idx++];
+    playAction(name, () => {
+      setTimeout(playNext, 400); // brief pause between actions
+    });
+  }
+  playNext();
+});
+
+/* ─ Loop ─ */
+document.getElementById('btn-loop').addEventListener('click', () => {
+  loopEnabled = !loopEnabled;
+  player.loop = loopEnabled;
+  document.getElementById('btn-loop').classList.toggle('active', loopEnabled);
+  document.getElementById('btn-loop').textContent = loopEnabled ? '↻ Loop ON' : '↻ Loop';
+});
+
+/* ─ Reset ─ */
+document.getElementById('btn-reset').addEventListener('click', () => {
+  player.stop();
+  playAllRunning = false;
+  document.getElementById('btn-play-all').classList.remove('running');
+  document.getElementById('btn-play-all').textContent = '▶ Play All';
+  currentAction = null;
+  setActiveItem(null);
+  document.getElementById('action-name').textContent = '— Chưa chọn —';
+  updateProgress(0, 0);
+  startFadeToNeutral(() => {});
+});
+
+/* ═══════════════════════════════════════════════════════
+   RENDER LOOP
+   ═══════════════════════════════════════════════════════ */
+applyNeutral();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const fading = updateFade();
+  if (!fading) {
+    player.update();
+  }
+
+  if (player.playing && player.frames.length) {
+    updateProgress(player.elapsed, player.totalDuration);
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+/* ── Resize ── */
+window.addEventListener('resize', () => {
+  const w = container.clientWidth, h = container.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+</script>
+</body>
+</html>

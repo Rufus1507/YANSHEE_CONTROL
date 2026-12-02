@@ -13,6 +13,7 @@ SpeechRecognition
 PyAudio
 # Feature 7: TTS & AI Assistant
 gTTS
+pygame
 paramiko
 google-genai
 Pillow

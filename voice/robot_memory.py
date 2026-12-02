@@ -258,14 +258,25 @@ class RobotMemory:
     def find_motion(self, speech_text: str) -> str:
         """
         Quét bộ nhớ để tìm hành động khớp với câu nói.
-        Trả về tên motion (vd: "Forward") hoặc "" nếu không khớp.
+        Tối ưu loại bỏ dấu câu, chuẩn hóa khoảng trắng và ưu tiên cụm từ dài nhất.
         """
-        text = speech_text.lower().strip()
+        import re
+        text = re.sub(r'[^\w\s]', ' ', speech_text.lower())
+        text = ' '.join(text.split())
+        if not text:
+            return ""
+
         with self._lock:
+            # Thu thập tất cả các cặp (từ khóa, motion) và sắp xếp theo độ dài giảm dần
+            all_pairs = []
             for motion, keywords in self._memory.items():
                 for kw in keywords:
-                    if kw in text:
-                        return motion
+                    all_pairs.append((kw.lower().strip(), motion))
+            all_pairs.sort(key=lambda x: len(x[0]), reverse=True)
+
+            for kw, motion in all_pairs:
+                if kw and kw in text:
+                    return motion
         return ""
 
     # ── Học từ mới (thread-safe) ─────────────────────────────────────
