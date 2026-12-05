@@ -9,6 +9,8 @@ THIẾT KẾ HIỆU NĂNG:
 
 API ENDPOINTS (Dashboard điều khiển):
 - GET  /api/status         → trạng thái hệ thống (mode, camera, robot, voice, queue, memory)
+- GET  /api/cameras        → danh sách nguồn camera Yanshee & webcam cục bộ
+- POST /api/camera/source  → chuyển đổi nguồn camera trực tiếp (auto/yanshee/local)
 - POST /api/mode           → chuyển chế độ {"mode": "face"|"gesture"|"ai"}
 - POST /api/shutdown       → dừng toàn bộ hệ thống an toàn
 - POST /api/robot/motion   → gửi lệnh cử động robot qua ActionQueue
@@ -22,7 +24,7 @@ import json
 import asyncio
 from typing import Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel
@@ -44,6 +46,7 @@ _FORWARD_EVENTS = [
     "ROBOT_GREETING_FINISHED", "ROBOT_RESET_WAITING", "ROBOT_RESET_STARTED", "ROBOT_RESET_FINISHED", "ROBOT_READY",
     # Camera
     "CAMERA_STATUS", "CAMERA_CONNECTED", "CAMERA_RECONNECTING", "CAMERA_DISCONNECTED", "CAMERA_ERROR", "CAMERA_STOPPED",
+    "CAMERA_SOURCE_CHANGED",
     # System & Metrics
     "SYSTEM_ERROR", "SYSTEM_METRICS", "FRAME_READY", "PERFORMANCE_METRICS", "PIPELINE_METRICS",
     # Voice Control
@@ -78,6 +81,10 @@ class TTSRequest(BaseModel):
 class LearnRequest(BaseModel):
     motion: str
     keyword: str
+
+class CameraSwitchRequest(BaseModel):
+    mode: str  # "auto" | "yanshee" | "local"
+    camera_index: Optional[int] = None
 
 
 class _WSManager:
@@ -125,15 +132,17 @@ def create_app(
 
     # ─── Cache trạng thái mới nhất để gửi cho client mới kết nối ────────────
     _cached_state: dict[str, str] = {}  # event_type -> json string
-    _CACHEABLE_EVENTS = {"ROBOT_STATUS", "CAMERA_STATUS", "MODE_CHANGED", "VOICE_STATUS"}
+    _CACHEABLE_EVENTS = {"ROBOT_STATUS", "CAMERA_STATUS", "CAMERA_SOURCE_CHANGED", "MODE_CHANGED", "VOICE_STATUS"}
 
     def _make_broadcaster(event_type: str):
         def handler(payload: dict):
             if event_type == "FRAME_READY":
+                default_src = getattr(camera, "active_source_type", "yanshee" if getattr(camera, "running", False) else "stopped")
                 cam_info = {
                     "fps": payload.get("fps", getattr(camera, "fps", 0.0)),
                     "latency_ms": getattr(camera, "latency", 0.0),
-                    "source": "yanshee" if getattr(camera, "running", False) else "stopped",
+                    "source": payload.get("source", default_src),
+                    "label": getattr(camera, "active_source_label", ""),
                 }
                 data = json.dumps({"type": "FRAME_READY", "payload": cam_info})
             else:
@@ -201,8 +210,39 @@ def create_app(
             "memory_stats": robot_memory.get_stats() if robot_memory else {},
             "camera_running": getattr(camera, "running", False) or status.get("gesture_running", False),
             "camera_fps": getattr(camera, "fps", 0.0),
+            "camera_source": camera.get_source_info() if hasattr(camera, "get_source_info") else {},
         })
         return JSONResponse(content=status)
+
+    @app.get("/api/cameras")
+    async def api_list_cameras():
+        """Liệt kê nguồn camera Yanshee và các webcam cục bộ đang gắn trên máy tính."""
+        if not hasattr(camera, "list_available_cameras"):
+            return JSONResponse(content={"current": {}, "local_cameras": [], "yanshee": {}})
+        data = await asyncio.to_thread(camera.list_available_cameras)
+        return JSONResponse(content=data)
+
+    @app.post("/api/camera/source")
+    async def api_switch_camera_source(req: CameraSwitchRequest):
+        """Chuyển đổi nguồn camera trực tiếp mà không cần khởi động lại hệ thống."""
+        if req.mode not in ("auto", "yanshee", "local"):
+            raise HTTPException(status_code=400, detail="Chế độ camera phải là auto, yanshee hoặc local.")
+        try:
+            if (
+                getattr(mode_coordinator, "current_mode", None) == "gesture"
+                and hasattr(mode_coordinator, "switch_gesture_camera")
+            ):
+                info = await mode_coordinator.switch_gesture_camera(req.mode, req.camera_index)
+            elif hasattr(camera, "switch_source"):
+                info = await asyncio.to_thread(camera.switch_source, req.mode, req.camera_index)
+            else:
+                raise HTTPException(status_code=501, detail="Camera switcher không khả dụng.")
+            return JSONResponse(content={"ok": True, "current": info})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.error("Lỗi khi chuyển nguồn camera: {}", exc)
+            raise HTTPException(status_code=500, detail=str(exc))
 
     @app.post("/api/mode")
     async def api_set_mode(req: ModeRequest):
@@ -300,10 +340,12 @@ def create_app(
             except Exception:
                 pass
 
-        # Gửi mode hiện tại
+        # Gửi mode hiện tại và nguồn camera hiện tại
         try:
             mode_status = mode_coordinator.get_status()
             await ws.send_text(json.dumps({"type": "MODE_CHANGED", "payload": {"mode": mode_status["mode"]}}))
+            if "CAMERA_SOURCE_CHANGED" not in _cached_state and hasattr(camera, "get_source_info"):
+                await ws.send_text(json.dumps({"type": "CAMERA_SOURCE_CHANGED", "payload": camera.get_source_info()}))
         except Exception:
             pass
 

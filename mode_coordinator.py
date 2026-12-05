@@ -172,7 +172,31 @@ class ModeCoordinator:
             finally:
                 self._transitioning = False
 
-    # ── Shutdown ─────────────────────────────────────────────────────
+    # ── Shutdown & Camera Switch ─────────────────────────────────────
+
+    async def switch_gesture_camera(self, mode: str, camera_index: Optional[int] = None) -> dict:
+        """Đổi nguồn camera khi hệ thống đang ở chế độ Gesture."""
+        async with self._lock:
+            if self._current_mode != "gesture":
+                return await asyncio.to_thread(self._camera.switch_source, mode, camera_index)
+
+            self._transitioning = True
+            try:
+                self._camera.set_source_preference(mode, camera_index)
+                if self._gesture_bridge:
+                    try:
+                        await asyncio.to_thread(self._gesture_bridge.stop)
+                    except Exception as e:
+                        logger.warning(f"Lỗi dừng GestureBridge khi đổi camera: {e}")
+                    self._gesture_bridge = None
+                    await asyncio.sleep(0.4)
+
+                self._gesture_bridge = self._gesture_bridge_factory()
+                self._gesture_bridge.start()
+                await asyncio.sleep(0.2)
+                return self._camera.get_source_info()
+            finally:
+                self._transitioning = False
 
     async def shutdown(self) -> dict:
         """Dừng toàn bộ hệ thống qua Dashboard."""

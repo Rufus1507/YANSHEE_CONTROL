@@ -26,15 +26,13 @@ BASE_DIR = Path(__file__).resolve().parent
 
 # Camera settings
 
-CAMERA_INDEX: int = 0
+CAMERA_INDEX: int = 0          # 0: webcam máy tính mặc định, 1/2: webcam USB rời (chạy probe_cams.py để xem)
 
 FRAME_WIDTH: int = 640        # Giảm từ 1280 → 640 để giảm lag
 
 FRAME_HEIGHT: int = 480       # Giảm từ 720 → 480 để giảm lag
 
 JPEG_QUALITY: int = 70        # Giảm nhẹ chất lượng JPEG để stream nhanh hơn
-
-CAMERA_RECONNECT_DELAY: int = 3
 
 MAX_FAIL_FRAMES: int = 15
 
@@ -166,7 +164,7 @@ BLINK_REQUIRED_COUNT: int = 1
 
 ROBOT_ENABLED: bool = True
 
-ROBOT_IP: str = "10.226.70.75" 
+ROBOT_IP: str = "10.77.12.75" 
 
 ROBOT_PORT: int = 9090
 
@@ -254,13 +252,21 @@ LOG_PATH: str = os.path.join(BASE_DIR, "logs", "system.log")
 
 # ---------------------------------------------------
 
-# Cấu hình camera Yanshee (được bật khi YANSHEE_CAMERA_ENABLED=True)
+# Cấu hình camera Yanshee & fallback sang camera máy tính / webcam rời
 
-YANSHEE_CAMERA_ENABLED: bool = False         # bật/tắt camera Yanshee
+YANSHEE_CAMERA_ENABLED: bool = True          # True: ưu tiên Yanshee; False: dùng trực tiếp camera máy tính/USB rời
 
-USE_WEBCAM: bool = True      # Toggle use of local laptop webcam instead of Yanshee camera
+CAMERA_AUTO_FALLBACK: bool = True            # True: tự chuyển sang cam máy tính/USB rời nếu luồng Yanshee chưa bật
 
-YANSHEE_IP: str = ROBOT_IP            # Tự động đồng bộ với ROBOT_IP
+USE_WEBCAM: bool = False                     # True: ép dùng trực tiếp webcam PC (tương đương YANSHEE_CAMERA_ENABLED = False)
+
+YANSHEE_CAMERA_PROBE_TIMEOUT: float = 2.0    # timeout (s) kiểm tra luồng Yanshee trước khi fallback
+
+YANSHEE_FALLBACK_RETRIES: int = 2            # số lần thử lại nếu luồng Yanshee bị ngắt giữa chừng trước khi fallback
+
+CAMERA_MAX_SCAN_INDEX: int = 4               # quét index 0..4 để tìm webcam máy tính / webcam rời
+
+YANSHEE_IP: str = ROBOT_IP                   # Tự động đồng bộ với ROBOT_IP
 
 YANSHEE_STREAM_PORT: int = 8000              # cổng stream MJPEG
 
@@ -425,7 +431,7 @@ ROBOT_AUDIO_CHUNK_BYTES: int = 2048
 
 GESTURE_ENABLED: bool = False          # Mặc định TẮT — dùng: python main.py --gesture để bật
 
-GESTURE_CAMERA_INDEX: str | int = CAMERA_INDEX if USE_WEBCAM else (f"http://{YANSHEE_IP}:{YANSHEE_STREAM_PORT}/stream.mjpg" if YANSHEE_CAMERA_ENABLED else CAMERA_INDEX)
+GESTURE_CAMERA_INDEX: str | int = CAMERA_INDEX if (USE_WEBCAM or not YANSHEE_CAMERA_ENABLED) else f"http://{YANSHEE_IP}:{YANSHEE_STREAM_PORT}/stream.mjpg"
 
 GESTURE_COOLDOWN_SEC: float = 3.0      # Thời gian phong ấn giữa 2 lệnh cử chỉ liên tiếp
 

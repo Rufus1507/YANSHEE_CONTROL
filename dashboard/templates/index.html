@@ -6,7 +6,7 @@
     <title>Yanshee AI — Intelligent Robot Control System</title>
     <meta name="description" content="Yanshee AI Robot Control Dashboard">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=10">
+    <link rel="stylesheet" href="/static/style.css?v=11">
 </head>
 <body>
 
@@ -91,22 +91,36 @@
         
         <!-- Camera Zone -->
         <div class="panel camera-zone">
-            <div class="panel-header glass-header">
-                <div class="ph-left">
-                    <span class="live-indicator"></span> CAMERA <span class="text-green" id="cam-live-indicator">LIVE</span>
+            <div class="camera-toolbar">
+                <div class="camera-source-info">
+                    <span class="camera-source-tag">NGUỒN:</span>
+                    <span class="camera-source-name" id="cam-source-label">Đang khởi tạo...</span>
                 </div>
-                <div class="ph-right text-mono text-muted">
-                    <span><span class="icon">📺</span> 640 × 480</span>
-                    <span><span class="icon">⏱</span> <span id="cam-fps-top">--</span> FPS</span>
-                    <span id="cam-mode-badge"><span class="icon">👤</span> Face: ON</span>
-                    <span id="cam-sub-badge"><span class="icon">🧬</span> Liveness: ON</span>
+                <div class="camera-switcher">
+                    <select id="camera-select" class="cam-select" title="Chọn nguồn camera">
+                        <option value="auto">Tự động (Yanshee → Máy tính)</option>
+                        <option value="yanshee">Camera Robot Yanshee</option>
+                        <option value="local:0">Camera máy tính / Mặc định (Index 0)</option>
+                    </select>
+                    <button id="btn-scan-cams" class="cam-btn" type="button" title="Quét lại webcam máy tính / USB rời">Quét cam</button>
                 </div>
             </div>
             <div class="video-container">
+                <div class="panel-header glass-header">
+                    <div class="ph-left">
+                        <span class="live-indicator"></span> CAMERA <span class="text-green" id="cam-live-indicator">LIVE</span>
+                    </div>
+                    <div class="ph-right text-mono text-muted">
+                        <span><span class="icon">📺</span> 640 × 480</span>
+                        <span><span class="icon">⏱</span> <span id="cam-fps-top">--</span> FPS</span>
+                        <span id="cam-mode-badge"><span class="icon">👤</span> Face: ON</span>
+                        <span id="cam-sub-badge"><span class="icon">🧬</span> Liveness: ON</span>
+                    </div>
+                </div>
                 <img id="video-feed" class="mirror" src="/video_feed" alt="Live Feed" />
                 <canvas id="vision-overlay"></canvas>
+                <div class="fps-overlay">FPS: <span id="fps-val">--</span> (<span class="text-green">Live</span>)</div>
             </div>
-            <div class="fps-overlay">FPS: <span id="fps-val">--</span> (<span class="text-green">Live</span>)</div>
         </div>
 
         <!-- System Metrics Zone -->
@@ -390,6 +404,6 @@
 
     </div>
 
-    <script src="/static/app.js?v=10"></script>
+    <script src="/static/app.js?v=11"></script>
 </body>
 </html>

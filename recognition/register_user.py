@@ -33,9 +33,17 @@ from vision.face_detector import FaceDetector
 from vision.face_landmarks import FaceLandmarks
 from vision.face_alignment import align_face
 from vision.quality_checker import check_quality_detailed
+from camera.local_camera_source import format_local_camera_label, open_local_capture
 from config import (
     FACE_MODEL_NAME,
     CAMERA_INDEX,
+    CAMERA_AUTO_FALLBACK,
+    CAMERA_MAX_SCAN_INDEX,
+    USE_WEBCAM,
+    YANSHEE_CAMERA_ENABLED,
+    YANSHEE_CAMERA_PROBE_TIMEOUT,
+    YANSHEE_IP,
+    YANSHEE_STREAM_PORT,
     ENROLLMENT_TARGET_SAMPLES,
     ENROLLMENT_DUPLICATE_THRESHOLD,
     ENROLLMENT_CAPTURE_COOLDOWN,
@@ -138,14 +146,63 @@ if __name__ == "__main__":
     parser.add_argument("--name", type=str, required=True, help="Họ và tên")
     parser.add_argument("--role", type=str, default="Student", help="Vai trò (Admin/Teacher/Student/Guest)")
     parser.add_argument("--note", type=str, default="", help="Ghi chú")
-    
+    parser.add_argument(
+        "--source",
+        choices=["auto", "yanshee", "local"],
+        default="auto",
+        help="Nguồn camera (auto: ưu tiên Yanshee rồi tự chuyển về cam máy tính; yanshee; local)",
+    )
+    parser.add_argument(
+        "--cam",
+        type=int,
+        default=None,
+        help="Index webcam máy tính / USB rời (ví dụ: 0 hoặc 1). Nếu truyền sẽ dùng thẳng camera này.",
+    )
+
     args = parser.parse_args()
     num_images = sum(TARGET_BUCKETS.values())  # Defaults to 24
 
-    # Mở camera local (Webcam laptop)
-    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW) if platform.system() == "Windows" else cv2.VideoCapture(CAMERA_INDEX)
-    if not cap.isOpened():
-        print("Lỗi: Không thể mở webcam (laptop camera).")
+    def _open_enrollment_camera():
+        if args.cam is not None:
+            local_cap, _ = open_local_capture(args.cam)
+            if local_cap is not None:
+                print(f"[Camera] Đang dùng {format_local_camera_label(args.cam)}")
+            return local_cap
+
+        try_yanshee = args.source == "yanshee" or (
+            args.source == "auto" and YANSHEE_CAMERA_ENABLED and not USE_WEBCAM
+        )
+        allow_fallback = args.source == "auto" and CAMERA_AUTO_FALLBACK
+
+        if try_yanshee:
+            import requests
+            url = f"http://{YANSHEE_IP}:{YANSHEE_STREAM_PORT}/stream.mjpg"
+            try:
+                with requests.get(url, stream=True, timeout=YANSHEE_CAMERA_PROBE_TIMEOUT) as resp:
+                    if resp.status_code == 200:
+                        y_cap = cv2.VideoCapture(url)
+                        if y_cap.isOpened():
+                            print(f"[Camera] Đang dùng luồng Robot Yanshee ({url})")
+                            return y_cap
+                        y_cap.release()
+            except Exception:
+                pass
+            if not allow_fallback:
+                print(f"Lỗi: Không kết nối được luồng camera Yanshee tại {url}.")
+                return None
+            print("[Camera] Luồng Yanshee chưa bật — tự động chuyển sang camera máy tính / webcam rời.")
+
+        candidates = [CAMERA_INDEX] + [i for i in range(CAMERA_MAX_SCAN_INDEX + 1) if i != CAMERA_INDEX]
+        for idx in candidates:
+            local_cap, _ = open_local_capture(idx)
+            if local_cap is not None:
+                print(f"[Camera] Đang dùng {format_local_camera_label(idx)}")
+                return local_cap
+        return None
+
+    cap = _open_enrollment_camera()
+    if cap is None:
+        print("Lỗi: Không thể mở camera (Yanshee, webcam máy tính hoặc webcam rời).")
         sys.exit(1)
 
     print(f"\n{'='*60}")

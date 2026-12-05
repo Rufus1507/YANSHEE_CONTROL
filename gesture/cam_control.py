@@ -198,18 +198,22 @@ def start_cam_control(cmd_queue=None, camera_index=0, frame_callback=None, show_
 
     import platform
     cap = None
-    for attempt in range(5):
+    attempts = 1 if isinstance(camera_index, str) else 5
+    for attempt in range(attempts):
         if getattr(command_queue, "shutdown_requested", False):
             return
         if platform.system() == "Windows" and isinstance(camera_index, int):
             cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
             if not cap.isOpened():
+                cap.release()
                 cap = cv2.VideoCapture(camera_index)
         else:
             cap = cv2.VideoCapture(camera_index)
 
         if cap.isOpened():
             break
+        cap.release()
+        cap = None
         time.sleep(0.4)
 
     if cap is None or not cap.isOpened():

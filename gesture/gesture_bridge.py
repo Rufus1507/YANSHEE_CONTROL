@@ -71,7 +71,7 @@ class GestureBridge:
         bridge.stop()      # Dừng
     """
 
-    def __init__(self, event_bus, action_queue=None, camera_index=1, camera_manager=None, show_window=False):
+    def __init__(self, event_bus, action_queue=None, camera_index=None, camera_manager=None, show_window=False):
         self._bus = event_bus
         self._action_queue = action_queue
         self._camera_index = camera_index
@@ -141,19 +141,50 @@ class GestureBridge:
             self._running = False
             return
 
-        logger.info(f"[GESTURE] Camera index = {self._camera_index}")
-
         def _on_frame(jpeg_bytes: bytes, current_fps: float):
             if self._camera_manager:
                 self._camera_manager.set_external_jpeg(jpeg_bytes, current_fps)
 
-        # Gọi start_cam_control kèm frame_callback và show_window
-        start_cam_control(
-            cmd_queue=self._adapter,
-            camera_index=self._camera_index,
-            frame_callback=_on_frame if self._camera_manager else None,
-            show_window=self._show_window,
-        )
+        if self._camera_manager:
+            self._camera_manager.set_external_active(True)
+
+        try:
+            if self._camera_manager and self._camera_index is None:
+                target, src_info = self._camera_manager.resolve_capture_target()
+            else:
+                target = 0 if self._camera_index is None else self._camera_index
+                src_info = {"mode": "local", "source": "local"}
+
+            logger.info(f"[GESTURE] Camera target = {target}")
+
+            # Gọi start_cam_control kèm frame_callback và show_window
+            start_cam_control(
+                cmd_queue=self._adapter,
+                camera_index=target,
+                frame_callback=_on_frame if self._camera_manager else None,
+                show_window=self._show_window,
+            )
+
+            # Nếu ở chế độ auto và luồng Yanshee không khả dụng hoặc mất kết nối giữa chừng -> fallback local
+            if (
+                not self._adapter.shutdown_requested
+                and self._camera_manager is not None
+                and self._camera_manager.mode == "auto"
+                and src_info.get("source") == "yanshee"
+            ):
+                logger.warning("[GESTURE] Luồng Yanshee không khả dụng — tự động fallback sang webcam cục bộ.")
+                fallback_idx = self._camera_manager.fallback_external_to_local(
+                    reason="Luồng Yanshee mất kết nối — đã tự động chuyển sang camera máy tính / webcam rời."
+                )
+                start_cam_control(
+                    cmd_queue=self._adapter,
+                    camera_index=fallback_idx,
+                    frame_callback=_on_frame,
+                    show_window=self._show_window,
+                )
+        finally:
+            if self._camera_manager:
+                self._camera_manager.set_external_active(False)
 
         self._running = False
         logger.info("[GESTURE] Vòng lặp gesture đã kết thúc.")

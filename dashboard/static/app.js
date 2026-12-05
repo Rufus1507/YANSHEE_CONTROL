@@ -26,6 +26,9 @@ const DOM = {
     camLiveIndicator: document.getElementById('cam-live-indicator'),
     camModeBadge: document.getElementById('cam-mode-badge'),
     camSubBadge: document.getElementById('cam-sub-badge'),
+    camSelect: document.getElementById('camera-select'),
+    camSourceLabel: document.getElementById('cam-source-label'),
+    btnScanCams: document.getElementById('btn-scan-cams'),
     
     // Status Header
     lightCam: document.getElementById('light-cam'),
@@ -560,6 +563,9 @@ async function fetchInitialStatus() {
         if (data.mode) {
             updateModeUI(data.mode, data.transitioning);
         }
+        if (data.camera_source) {
+            applyCameraSourceState(data.camera_source);
+        }
         if (DOM.lightCam && DOM.camText) {
             if (data.camera_running || data.mode === 'face' || data.mode === 'gesture') {
                 DOM.lightCam.className = 'status-dot on';
@@ -720,6 +726,14 @@ function handleEvent(type, payload) {
             addLog('Cảnh báo', `Chống giả mạo thất bại: ${payload.reason}`, '❌');
             break;
 
+        case 'CAMERA_SOURCE_CHANGED':
+            applyCameraSourceState(payload);
+            if (payload && payload.reason) {
+                const icon = payload.source === 'local' && payload.mode === 'auto' ? '🔁' : '📷';
+                addLog('Camera', `${payload.reason} (${payload.label || payload.source})`, icon);
+            }
+            break;
+
         case 'CAMERA_STATUS':
         case 'CAMERA_CONNECTED':
         case 'CAMERA_RECONNECTING':
@@ -730,13 +744,28 @@ function handleEvent(type, payload) {
             if (rawStat === 'CONNECTED' || rawStat === 'ONLINE' || rawStat === 'READY') {
                 if (DOM.lightCam) DOM.lightCam.className = 'status-dot on';
                 if (DOM.camText) DOM.camText.textContent = 'Live';
-                if (type === 'CAMERA_CONNECTED') addLog('Camera', 'Nguồn camera ổn định', '📷');
+                if (type === 'CAMERA_CONNECTED') {
+                    const camLabel = (payload && payload.label) || (payload && payload.source === 'local' ? 'Camera máy tính' : 'Nguồn camera ổn định');
+                    if (DOM.camSourceLabel && payload && payload.label) {
+                        DOM.camSourceLabel.textContent = payload.label;
+                    }
+                    addLog('Camera', `${camLabel} Connected`, '📷');
+                }
             } else if (rawStat === 'RECONNECTING') {
                 if (DOM.lightCam) DOM.lightCam.className = 'status-dot warn';
                 if (DOM.camText) DOM.camText.textContent = 'Reconnecting';
+                addLog('Cảnh báo', 'Camera đang reconnect...', '⏳');
+            } else if (type === 'CAMERA_ERROR') {
+                if (DOM.lightCam) DOM.lightCam.className = 'status-dot';
+                if (DOM.camText) DOM.camText.textContent = 'Error';
+                addLog('Cảnh báo', `Camera lỗi: ${(payload && payload.error) || 'Unknown'}`, '⚠️');
             } else {
                 if (DOM.lightCam) DOM.lightCam.className = 'status-dot';
                 if (DOM.camText) DOM.camText.textContent = 'Offline';
+                if (type === 'CAMERA_DISCONNECTED') {
+                    const camLabel = (payload && payload.label) || (payload && payload.source === 'local' ? 'Camera máy tính' : 'Camera');
+                    addLog('Cảnh báo', `${camLabel} Disconnected`, '⚠️');
+                }
             }
             break;
         }
@@ -844,6 +873,128 @@ function handleEvent(type, payload) {
     }
 }
 
+// ─── Camera Switcher ──────────────────────────────────────────
+function applyCameraSourceState(info) {
+    if (!info || !info.mode) return;
+    if (DOM.camSourceLabel) {
+        const suffix = info.mode === 'auto' && info.source === 'local' ? ' [Tự chuyển]' : '';
+        DOM.camSourceLabel.textContent = (info.label || info.source || '--') + suffix;
+    }
+    if (DOM.camSelect) {
+        let targetVal = 'auto';
+        if (info.mode === 'yanshee') {
+            targetVal = 'yanshee';
+        } else if (info.mode === 'local') {
+            const idx = info.camera_index != null ? info.camera_index : 0;
+            targetVal = `local:${idx}`;
+            if (![...DOM.camSelect.options].some(o => o.value === targetVal)) {
+                const opt = document.createElement('option');
+                opt.value = targetVal;
+                opt.textContent = info.label || `Camera (Index ${idx})`;
+                DOM.camSelect.appendChild(opt);
+            }
+        }
+        DOM.camSelect.value = targetVal;
+    }
+}
+
+async function refreshCameraList() {
+    if (!DOM.camSelect) return;
+    if (DOM.btnScanCams) DOM.btnScanCams.disabled = true;
+    try {
+        const resp = await fetch('/api/cameras');
+        if (!resp.ok) return;
+        const data = await resp.json();
+
+        const prevVal = DOM.camSelect.value;
+        DOM.camSelect.innerHTML = '';
+
+        const optAuto = document.createElement('option');
+        optAuto.value = 'auto';
+        optAuto.textContent = 'Tự động (Yanshee → Máy tính)';
+        DOM.camSelect.appendChild(optAuto);
+
+        const optYan = document.createElement('option');
+        optYan.value = 'yanshee';
+        optYan.textContent = (data.yanshee && data.yanshee.label) || 'Camera Robot Yanshee';
+        DOM.camSelect.appendChild(optYan);
+
+        const localCams = Array.isArray(data.local_cameras) ? data.local_cameras : [];
+        if (localCams.length === 0) {
+            const optFallback = document.createElement('option');
+            optFallback.value = 'local:0';
+            optFallback.textContent = 'Camera máy tính / Mặc định (Index 0)';
+            DOM.camSelect.appendChild(optFallback);
+        } else {
+            localCams.forEach(cam => {
+                const opt = document.createElement('option');
+                opt.value = `local:${cam.index}`;
+                const res = cam.resolution ? ` [${cam.resolution}]` : '';
+                opt.textContent = `${cam.label}${res}`;
+                DOM.camSelect.appendChild(opt);
+            });
+        }
+
+        if (data.current && data.current.mode) {
+            applyCameraSourceState(data.current);
+        } else if ([...DOM.camSelect.options].some(o => o.value === prevVal)) {
+            DOM.camSelect.value = prevVal;
+        }
+    } catch (err) {
+        addLog('Cảnh báo', 'Không thể quét danh sách camera', '⚠️');
+    } finally {
+        if (DOM.btnScanCams) DOM.btnScanCams.disabled = false;
+    }
+}
+
+async function switchCameraSelection(value) {
+    if (!DOM.camSelect) return;
+    let payload = { mode: 'auto', camera_index: null };
+    if (value === 'yanshee') {
+        payload = { mode: 'yanshee', camera_index: null };
+    } else if (value.startsWith('local:')) {
+        const idx = parseInt(value.split(':')[1], 10);
+        payload = { mode: 'local', camera_index: Number.isNaN(idx) ? 0 : idx };
+    }
+
+    DOM.camSelect.disabled = true;
+    try {
+        const resp = await fetch('/api/camera/source', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+            addLog('Cảnh báo', `Đổi camera thất bại: ${data.detail || 'Lỗi'}`, '⚠️');
+            await refreshCameraList();
+            return;
+        }
+        if (data.current) {
+            applyCameraSourceState(data.current);
+        }
+        if (DOM.videoFeed) {
+            setTimeout(() => { DOM.videoFeed.src = '/video_feed?t=' + Date.now(); }, 400);
+        }
+    } catch (err) {
+        addLog('Cảnh báo', 'Lỗi kết nối API khi đổi camera', '⚠️');
+    } finally {
+        DOM.camSelect.disabled = false;
+    }
+}
+
+if (DOM.camSelect) {
+    DOM.camSelect.addEventListener('change', (e) => {
+        switchCameraSelection(e.target.value);
+    });
+}
+if (DOM.btnScanCams) {
+    DOM.btnScanCams.addEventListener('click', () => {
+        refreshCameraList();
+        addLog('Camera', 'Đang quét lại camera trên máy tính...', '🔍');
+    });
+}
+
 // ─── WebSocket Connection ──────────────────────────────────────
 function connect() {
     ws = new WebSocket(wsUrl);
@@ -852,6 +1003,7 @@ function connect() {
         if (DOM.apiText) DOM.apiText.textContent = 'Live';
         addLog('Hệ thống', 'Kết nối Data Stream thành công', '🔌');
         fetchInitialStatus();
+        refreshCameraList();
     };
     ws.onclose = () => {
         if (DOM.lightApi) DOM.lightApi.className = 'status-dot';

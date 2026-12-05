@@ -80,7 +80,7 @@ from config import (
 
     YANSHEE_CAMERA_ENABLED, YANSHEE_IP, YANSHEE_STREAM_PORT,
 
-    USE_WEBCAM, CAMERA_INDEX,
+    CAMERA_AUTO_FALLBACK, USE_WEBCAM, CAMERA_INDEX,
 
     GESTURE_CAMERA_INDEX,
 
@@ -326,13 +326,15 @@ async def main():
 
 
 
-    if USE_WEBCAM or not YANSHEE_CAMERA_ENABLED:
+    if YANSHEE_CAMERA_ENABLED and not USE_WEBCAM:
 
-        print(f"  Camera source     : Local Webcam (index {CAMERA_INDEX})")
+        fallback_note = "auto-fallback -> PC/USB cam" if CAMERA_AUTO_FALLBACK else "Yanshee only"
+
+        print(f"  Camera source     : Yanshee Head Camera ({YANSHEE_IP}:{YANSHEE_STREAM_PORT}, {fallback_note})")
 
     else:
 
-        print(f"  Camera source     : Yanshee Head Camera ({YANSHEE_IP}:{YANSHEE_STREAM_PORT})")
+        print(f"  Camera source     : Local PC / USB Camera (Index {CAMERA_INDEX})")
 
 
 
@@ -350,7 +352,7 @@ async def main():
 
     print(f"  ✅  2. Chống giả mạo (Liveness)")
 
-    print(f"  ✅  3. Camera & Streaming")
+    print(f"  ✅  3. Đa nguồn Camera & Tự động Fallback")
 
     print(f"  ✅  4. Điều khiển Robot (ActionQueue)")
 
@@ -472,7 +474,7 @@ async def main():
 
             action_queue=robot_action.action_queue,
 
-            camera_index=GESTURE_CAMERA_INDEX,
+            camera_index=None,
 
             camera_manager=camera,
 
